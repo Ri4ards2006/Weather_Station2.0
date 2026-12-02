@@ -1,4 +1,4 @@
-name: Rust no_std Core CI
+name: Rust CI (Hardened)
 
 on:
   push:
@@ -6,9 +6,15 @@ on:
   pull_request:
 
 jobs:
-  test:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cd firmware-rs && cargo test
+        with:
+          components: rustfmt, clippy
+      - run: |
+          cd firmware-rs && cargo fmt --check
+          cd firmware-rs && cargo clippy --all-targets -- -D warnings
+          cd firmware-rs && cargo test
+          cd firmware-rs && cargo build --release

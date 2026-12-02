@@ -82,10 +82,22 @@ pub fn parse_rtc_set_cmd(line: &str) -> Option<RtcDateTime> {
     let hour: u8 = body[11..13].parse().ok()?;
     let minute: u8 = body[14..16].parse().ok()?;
     let second: u8 = body[17..19].parse().ok()?;
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 59 {
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 59
+    {
         return None;
     }
-    Some(RtcDateTime { year, month, day, hour, minute, second })
+    Some(RtcDateTime {
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+    })
 }
 
 /// Fixed-capacity `no_std` string buffer for zero-heap MQTT/Serial1 encoding.
@@ -96,7 +108,10 @@ pub struct FixedBuf<const N: usize> {
 
 impl<const N: usize> FixedBuf<N> {
     pub const fn new() -> Self {
-        Self { buf: [0u8; N], len: 0 }
+        Self {
+            buf: [0u8; N],
+            len: 0,
+        }
     }
 
     pub fn as_str(&self) -> &str {
@@ -174,29 +189,64 @@ mod tests {
     #[test]
     fn alarm_thresholds_match_arduino_v13_exactly() {
         // Normal
-        let ok = SensorReading { temp_c: 22.5, pressure_hpa: 1013.25, distance_cm: 45.0, mq135_raw: 280 };
+        let ok = SensorReading {
+            temp_c: 22.5,
+            pressure_hpa: 1013.25,
+            distance_cm: 45.0,
+            mq135_raw: 280,
+        };
         assert_eq!(evaluate_alarm(&ok), AlarmLevel::Normal);
 
         // Warning via MQ135 (400..699)
-        let warn_mq = SensorReading { mq135_raw: 400, ..ok };
+        let warn_mq = SensorReading {
+            mq135_raw: 400,
+            ..ok
+        };
         assert_eq!(evaluate_alarm(&warn_mq), AlarmLevel::Warning);
 
         // Warning via distance (10..19.99)
-        let warn_dist = SensorReading { distance_cm: 15.0, ..ok };
+        let warn_dist = SensorReading {
+            distance_cm: 15.0,
+            ..ok
+        };
         assert_eq!(evaluate_alarm(&warn_dist), AlarmLevel::Warning);
 
         // Critical via MQ135 (>= 700), close object (< 10), or temp (> 40)
-        assert_eq!(evaluate_alarm(&SensorReading { mq135_raw: 700, ..ok }), AlarmLevel::Critical);
-        assert_eq!(evaluate_alarm(&SensorReading { distance_cm: 9.9, ..ok }), AlarmLevel::Critical);
-        assert_eq!(evaluate_alarm(&SensorReading { temp_c: 40.1, ..ok }), AlarmLevel::Critical);
+        assert_eq!(
+            evaluate_alarm(&SensorReading {
+                mq135_raw: 700,
+                ..ok
+            }),
+            AlarmLevel::Critical
+        );
+        assert_eq!(
+            evaluate_alarm(&SensorReading {
+                distance_cm: 9.9,
+                ..ok
+            }),
+            AlarmLevel::Critical
+        );
+        assert_eq!(
+            evaluate_alarm(&SensorReading { temp_c: 40.1, ..ok }),
+            AlarmLevel::Critical
+        );
         // Sensor timeout (-1.0 cm) must NOT trigger close_obj alarm
-        assert_eq!(evaluate_alarm(&SensorReading { distance_cm: -1.0, ..ok }), AlarmLevel::Normal);
+        assert_eq!(
+            evaluate_alarm(&SensorReading {
+                distance_cm: -1.0,
+                ..ok
+            }),
+            AlarmLevel::Normal
+        );
     }
 
     #[test]
     fn rtc_parser_and_hcsr04_math() {
         let dt = parse_rtc_set_cmd("SET:2026-12-02 23:55:10").unwrap();
-        assert_eq!((dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second), (2026, 12, 2, 23, 55, 10));
+        assert_eq!(
+            (dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second),
+            (2026, 12, 2, 23, 55, 10)
+        );
         assert!(parse_rtc_set_cmd("BAD:2026-12-02 23:55:10").is_none());
         assert_eq!(echo_us_to_distance_cm(0), -1.0);
         assert!((echo_us_to_distance_cm(1000) - 17.15).abs() < 1e-4);
@@ -205,9 +255,24 @@ mod tests {
     #[test]
     fn golden_parity_serial1_and_mqtt_payload_hash() {
         let cases = [
-            SensorReading { temp_c: 22.50, pressure_hpa: 1013.25, distance_cm: 45.00, mq135_raw: 280 },
-            SensorReading { temp_c: 26.80, pressure_hpa: 1009.40, distance_cm: 15.50, mq135_raw: 450 },
-            SensorReading { temp_c: 42.10, pressure_hpa: 998.00, distance_cm: 8.20, mq135_raw: 760 },
+            SensorReading {
+                temp_c: 22.50,
+                pressure_hpa: 1013.25,
+                distance_cm: 45.00,
+                mq135_raw: 280,
+            },
+            SensorReading {
+                temp_c: 26.80,
+                pressure_hpa: 1009.40,
+                distance_cm: 15.50,
+                mq135_raw: 450,
+            },
+            SensorReading {
+                temp_c: 42.10,
+                pressure_hpa: 998.00,
+                distance_cm: 8.20,
+                mq135_raw: 760,
+            },
         ];
         let mut combined = String::new();
         for c in &cases {
@@ -243,7 +308,9 @@ mod tests {
             if i % 3 == 0 {
                 buf.push_str("SET:");
             }
-            rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            rng = rng
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             let len = ((rng >> 32) % 32) as usize;
             for _ in 0..len {
                 rng ^= rng << 13;
