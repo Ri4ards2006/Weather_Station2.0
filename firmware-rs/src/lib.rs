@@ -69,7 +69,7 @@ pub fn evaluate_alarm(r: &SensorReading) -> AlarmLevel {
 /// Exact parity with `parseAndSetRTC("SET:YYYY-MM-DD HH:MM:SS")`.
 pub fn parse_rtc_set_cmd(line: &str) -> Option<RtcDateTime> {
     let body = line.trim().strip_prefix("SET:")?;
-    if body.len() < 19 {
+    if !body.is_ascii() || body.len() < 19 {
         return None;
     }
     let b = body.as_bytes();
@@ -223,5 +223,43 @@ mod tests {
         assert_eq!(combined, golden, "Parity mismatch against golden vectors");
         let crc = crc32_bytes(combined.as_bytes());
         assert_eq!(crc, 0x6b6f_c99f, "Parity CRC-32 mismatch (got 0x{crc:08x})");
+    }
+
+    #[test]
+    fn fuzz_rtc_set_parser_100k_inputs_no_panic() {
+        // Regression test: multi-byte UTF-8 after SET: previously panicked on byte-index slice!
+        assert!(parse_rtc_set_cmd("SET:2026-12-02 23:55:äöü").is_none());
+        assert!(parse_rtc_set_cmd("SET:🌦🌦🌦🌦🌦🌦🌦🌦").is_none());
+        assert!(parse_rtc_set_cmd("SET:2026-00-10 12:00:00").is_none());
+        assert!(parse_rtc_set_cmd("SET:2026-13-10 12:00:00").is_none());
+        assert!(parse_rtc_set_cmd("SET:2026-12-32 12:00:00").is_none());
+        assert!(parse_rtc_set_cmd("SET:2026-12-02 24:00:00").is_none());
+
+        let alphabet = b"SET:0123456789- :abcXYZ\x00\n\r\t";
+        let mut rng: u64 = 0xDEADBEEF_20261203;
+        let mut buf = String::with_capacity(40);
+        for i in 0..100_000u32 {
+            buf.clear();
+            if i % 3 == 0 {
+                buf.push_str("SET:");
+            }
+            rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let len = ((rng >> 32) % 32) as usize;
+            for _ in 0..len {
+                rng ^= rng << 13;
+                rng ^= rng >> 7;
+                rng ^= rng << 17;
+                if (rng & 0x1F) == 0 {
+                    buf.push('ä');
+                } else {
+                    buf.push(alphabet[(rng as usize) % alphabet.len()] as char);
+                }
+            }
+            if let Some(dt) = parse_rtc_set_cmd(&buf) {
+                assert!((1..=12).contains(&dt.month));
+                assert!((1..=31).contains(&dt.day));
+                assert!(dt.hour <= 23 && dt.minute <= 59 && dt.second <= 59);
+            }
+        }
     }
 }
