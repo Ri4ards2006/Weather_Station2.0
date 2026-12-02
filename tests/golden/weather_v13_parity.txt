@@ -1,0 +1,15 @@
+TEMP:22.50
+PRESS:1013.25
+DIST:45.00
+MQ135:280
+weather/station-01/telemetry|{"node":"station-01","temp_c":22.50,"pressure_hpa":1013.25,"distance_cm":45.00,"mq135":280,"alarm":"normal"}
+TEMP:26.80
+PRESS:1009.40
+DIST:15.50
+MQ135:450
+weather/station-01/telemetry|{"node":"station-01","temp_c":26.80,"pressure_hpa":1009.40,"distance_cm":15.50,"mq135":450,"alarm":"warning"}
+TEMP:42.10
+PRESS:998.00
+DIST:8.20
+MQ135:760
+weather/station-01/telemetry|{"node":"station-01","temp_c":42.10,"pressure_hpa":998.00,"distance_cm":8.20,"mq135":760,"alarm":"critical"}

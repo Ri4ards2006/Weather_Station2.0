@@ -1,0 +1,14 @@
+name: Rust no_std Core CI
+
+on:
+  push:
+    branches: [feat/rust-port, main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cd firmware-rs && cargo test

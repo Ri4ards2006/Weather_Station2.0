@@ -1,0 +1,11 @@
+[package]
+name = "weather-station-core"
+version = "0.2.0"
+edition = "2021"
+description = "no_std Rust core for Weather_Station2.0 (ESP32 esp-hal + embassy target): sensor parsing, alarm parity, Serial1 & MQTT payload encoding"
+license = "MIT"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
