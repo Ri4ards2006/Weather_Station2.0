@@ -16,7 +16,7 @@ RTC_DS3231 rtc;
 #define LED_GREEN  51
 #define LED_YELLOW 50
 #define LED_RED    49
-#define BUZZER     53
+#define BUZZER     44 // Reassigned from 53 to avoid SPI-SS / TFT_CS contention on Arduino Mega 2560
 
 // --- Button ---
 #define BUTTON_PIN 26

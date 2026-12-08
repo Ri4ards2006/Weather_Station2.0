@@ -25,6 +25,12 @@ static const char* triggerAlarm_ref(float distance, float temperature, int mqVal
 }
 
 int main() {
+    if (measureDistanceCM_from_us(0) != -1.0f ||
+        std::fabs(measureDistanceCM_from_us(1000) - 17.15f) >= 1e-4f) {
+        std::fprintf(stderr, "HC-SR04 reference math check failed\n");
+        return 1;
+    }
+
     struct Case { float temp; float press; float dist; int mq; };
     Case cases[] = {
         {22.50f, 1013.25f, 45.00f, 280},

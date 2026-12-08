@@ -82,7 +82,8 @@ pub fn parse_rtc_set_cmd(line: &str) -> Option<RtcDateTime> {
     let hour: u8 = body[11..13].parse().ok()?;
     let minute: u8 = body[14..16].parse().ok()?;
     let second: u8 = body[17..19].parse().ok()?;
-    if !(1..=12).contains(&month)
+    if year < 2000
+        || !(1..=12).contains(&month)
         || !(1..=31).contains(&day)
         || hour > 23
         || minute > 59
@@ -114,6 +115,14 @@ impl<const N: usize> FixedBuf<N> {
         }
     }
 
+    pub const fn len(&self) -> usize {
+        self.len
+    }
+
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
     pub fn as_str(&self) -> &str {
         core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
     }
@@ -132,7 +141,7 @@ impl<const N: usize> Default for FixedBuf<N> {
 impl<const N: usize> Write for FixedBuf<N> {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
         let bytes = s.as_bytes();
-        if self.len + bytes.len() > N {
+        if bytes.len() > N - self.len {
             return Err(core::fmt::Error);
         }
         self.buf[self.len..self.len + bytes.len()].copy_from_slice(bytes);
@@ -151,17 +160,52 @@ pub fn encode_serial1_frame(r: &SensorReading) -> FixedBuf<128> {
     out
 }
 
+fn write_json_escaped(out: &mut impl Write, s: &str) -> core::fmt::Result {
+    for ch in s.chars() {
+        match ch {
+            '"' => out.write_str("\\\"")?,
+            '\\' => out.write_str("\\\\")?,
+            '\n' => out.write_str("\\n")?,
+            '\r' => out.write_str("\\r")?,
+            '\t' => out.write_str("\\t")?,
+            c if (c as u32) < 0x20 => write!(out, "\\u{:04x}", c as u32)?,
+            c => out.write_char(c)?,
+        }
+    }
+    Ok(())
+}
+
+fn write_json_f32(out: &mut impl Write, v: f32) -> core::fmt::Result {
+    if v.is_finite() {
+        write!(out, "{v:.2}")
+    } else {
+        out.write_str("null")
+    }
+}
+
 /// Encodes MQTT topic `weather/<node_id>/telemetry` and JSON payload (zero heap!).
+///
+/// Escapes JSON special characters in `node_id` and serializes non-finite floats
+/// (`NaN`/`inf`, e.g., from a disconnected sensor) as JSON `null`.
 pub fn encode_mqtt_telemetry(node_id: &str, r: &SensorReading) -> (FixedBuf<64>, FixedBuf<256>) {
     let mut topic = FixedBuf::<64>::new();
     let _ = write!(topic, "weather/{node_id}/telemetry");
 
     let alarm = evaluate_alarm(r);
     let mut payload = FixedBuf::<256>::new();
+    let _ = payload.write_str("{\"node\":\"");
+    let _ = write_json_escaped(&mut payload, node_id);
+    let _ = payload.write_str("\",\"temp_c\":");
+    let _ = write_json_f32(&mut payload, r.temp_c);
+    let _ = payload.write_str(",\"pressure_hpa\":");
+    let _ = write_json_f32(&mut payload, r.pressure_hpa);
+    let _ = payload.write_str(",\"distance_cm\":");
+    let _ = write_json_f32(&mut payload, r.distance_cm);
     let _ = write!(
         payload,
-        "{{\"node\":\"{}\",\"temp_c\":{:.2},\"pressure_hpa\":{:.2},\"distance_cm\":{:.2},\"mq135\":{},\"alarm\":\"{}\"}}",
-        node_id, r.temp_c, r.pressure_hpa, r.distance_cm, r.mq135_raw, alarm.as_str()
+        ",\"mq135\":{},\"alarm\":\"{}\"}}",
+        r.mq135_raw,
+        alarm.as_str()
     );
     (topic, payload)
 }
@@ -323,10 +367,78 @@ mod tests {
                 }
             }
             if let Some(dt) = parse_rtc_set_cmd(&buf) {
+                assert!(dt.year >= 2000);
                 assert!((1..=12).contains(&dt.month));
                 assert!((1..=31).contains(&dt.day));
                 assert!(dt.hour <= 23 && dt.minute <= 59 && dt.second <= 59);
             }
         }
+    }
+
+    #[test]
+    fn rtc_parser_enforces_year_2000_parity_and_separators() {
+        assert!(parse_rtc_set_cmd("SET:1999-12-31 23:59:59").is_none());
+        assert!(parse_rtc_set_cmd("SET:0000-01-01 00:00:00").is_none());
+        assert!(parse_rtc_set_cmd("SET:2026/12/02 23:55:10").is_none());
+        let dt = parse_rtc_set_cmd("SET:2000-01-01 00:00:00").unwrap();
+        assert_eq!(dt.year, 2000);
+    }
+
+    #[test]
+    fn mqtt_encoder_handles_non_finite_floats_and_escapes_node_id() {
+        let broken = SensorReading {
+            temp_c: f32::NAN,
+            pressure_hpa: f32::INFINITY,
+            distance_cm: -1.0,
+            mq135_raw: 120,
+        };
+        let (_topic, payload) = encode_mqtt_telemetry("node\"01\\a\nb", &broken);
+        assert_eq!(
+            payload.as_str(),
+            "{\"node\":\"node\\\"01\\\\a\\nb\",\"temp_c\":null,\"pressure_hpa\":null,\"distance_cm\":-1.00,\"mq135\":120,\"alarm\":\"normal\"}"
+        );
+    }
+
+    #[test]
+    fn alarm_exact_boundaries_and_nan_temp() {
+        let base = SensorReading {
+            temp_c: 40.0,
+            pressure_hpa: 1013.0,
+            distance_cm: 20.0,
+            mq135_raw: 399,
+        };
+        assert_eq!(evaluate_alarm(&base), AlarmLevel::Normal);
+        assert_eq!(
+            evaluate_alarm(&SensorReading {
+                temp_c: f32::NAN,
+                ..base
+            }),
+            AlarmLevel::Normal
+        );
+        assert_eq!(
+            evaluate_alarm(&SensorReading {
+                distance_cm: 10.0,
+                ..base
+            }),
+            AlarmLevel::Warning
+        );
+        assert_eq!(
+            evaluate_alarm(&SensorReading {
+                mq135_raw: 699,
+                ..base
+            }),
+            AlarmLevel::Warning
+        );
+    }
+
+    #[test]
+    fn fixed_buf_capacity_and_ieee_crc32() {
+        let mut buf = FixedBuf::<4>::new();
+        assert!(buf.is_empty());
+        assert!(buf.write_str("ab").is_ok());
+        assert_eq!(buf.len(), 2);
+        assert!(buf.write_str("cde").is_err());
+        assert_eq!(buf.as_str(), "ab");
+        assert_eq!(crc32_bytes(b"123456789"), 0xCBF4_3926);
     }
 }

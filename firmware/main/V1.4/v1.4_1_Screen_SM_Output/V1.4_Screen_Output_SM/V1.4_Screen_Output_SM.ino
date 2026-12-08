@@ -16,7 +16,7 @@ RTC_DS3231 rtc;
 #define LED_GREEN  51
 #define LED_YELLOW 50
 #define LED_RED    49
-#define BUZZER     53
+#define BUZZER     44 // Reassigned from 53 to avoid SPI-SS / TFT_CS contention on Arduino Mega 2560
 
 // --- Button ---
 #define BUTTON_PIN 26
@@ -70,13 +70,6 @@ void setup() {
   Serial.begin(115200);
   Wire.begin();
 
-float temperature = bmp.readTemperature();
-float pressure = bmp.readPressure() / 100.0F;
-float distance = measureDistanceCM();
-int mqValue = analogRead(MQ135_PIN);
-
-updateWeatherUI(temperature, 0.0, pressure, distance, mqValue);
-
   pinMode(TRIG_PIN, OUTPUT);
   pinMode(ECHO_PIN, INPUT);
   pinMode(LED_RED, OUTPUT);
@@ -89,14 +82,19 @@ updateWeatherUI(temperature, 0.0, pressure, distance, mqValue);
 
   if (!bmp.begin(0x76)) Serial.println(F("❌ BMP280 nicht gefunden!"));
   if (!rtc.begin()) Serial.println(F("❌ RTC nicht gefunden!"));
-  
+
   tft.begin(tft.readID());
   tft.setRotation(1);
   screenWidth = tft.width();
   screenHeight = tft.height();
   displayWidth = screenWidth - 2 * displayLeft;
-  
 
+  float temperature = bmp.readTemperature();
+  float pressure = bmp.readPressure() / 100.0F;
+  float distance = measureDistanceCM();
+  int mqValue = analogRead(MQ135_PIN);
+
+  updateWeatherUI(temperature, 0.0, pressure, distance, mqValue);
 }
 
 void loop() {
