@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main, feat/rust-port]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust-core:
+    name: Rust no_std Core
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firmware-rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: firmware-rs
+      - name: Format check
+        run: cargo fmt --check
+      - name: Clippy lint
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Host unit & golden parity tests
+        run: cargo test
+      - name: Release build
+        run: cargo build --release
+
+  cpp-parity:
+    name: C++ V1.3 Golden Parity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build & verify C++ reference against golden vectors
+        shell: bash
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -Wall -Wextra -Werror tests/parity_cpp_ref.cpp -o /tmp/parity_cpp_ref
+          diff -u tests/golden/weather_v13_parity.txt <(/tmp/parity_cpp_ref)
+      - name: Verify Arduino V1.4 pin uniqueness & setup() init order
+        run: python3 -m unittest -v tests/test_v14_arduino_checks.py
+
+  docs-check:
+    name: Docs & Link Integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify bilingual READMEs and relative links
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+
+          root = pathlib.Path(".")
+          readme = root / "README.md"
+          readme_zh = root / "README.zh-CN.md"
+          assert readme.is_file(), "Missing README.md"
+          assert readme_zh.is_file(), "Missing README.zh-CN.md"
+
+          assert "[简体中文](README.zh-CN.md)" in readme.read_text(encoding="utf-8"), \
+              "README.md missing zh-CN language switcher"
+          assert "[English](README.md)" in readme_zh.read_text(encoding="utf-8"), \
+              "README.zh-CN.md missing English language switcher"
+
+          files = [readme, readme_zh, *sorted((root / "docs" / "zh-CN").rglob("*.md"))]
+          link_re = re.compile(r'!?\[[^\]]*\]\(([^)]+)\)')
+          broken = []
+          for md in files:
+              text = md.read_text(encoding="utf-8")
+              for target in link_re.findall(text):
+                  target = target.strip().split("#", 1)[0]
+                  if not target or re.match(r'^(https?|mailto):', target):
+                      continue
+                  resolved = (md.parent / target).resolve()
+                  if not resolved.exists():
+                      broken.append(f"{md}: {target}")
+
+          if broken:
+              print("Broken relative links:\n" + "\n".join(broken), file=sys.stderr)
+              sys.exit(1)
+          print(f"Docs check passed ({len(files)} markdown files verified).")
+          PY
